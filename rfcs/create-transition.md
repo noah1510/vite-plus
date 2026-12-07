@@ -27,7 +27,7 @@ Teams that maintain a block-based template (repository conventions, CI, Renovate
 
 ### Silent Mode Inference
 
-Bingo's CLI infers the mode when `--mode` is absent (`readProductionSettings` in `bingo/lib/cli`): a `.git` entry in the target directory selects transition. The starter's interactive path calls `runTemplateCLI` without `--mode`. Run from a git root, the starter overwrites the root `package.json` and writes `src/` and `tsconfig.json` next to it, with no prompt. Any transition support has to start by making the mode explicit.
+Bingo's CLI infers the mode when `--mode` is absent (`readProductionSettings` in Bingo's `src/cli`): a `.git` entry in the target directory selects transition. The starter's interactive path calls `runTemplateCli` without `--mode`. Run from a git root, the starter overwrites the root `package.json` and writes `src/` and `tsconfig.json` next to it, with no prompt. Any transition support has to start by making the mode explicit.
 
 ### Bingo's Fork Path
 
@@ -198,7 +198,7 @@ argv: node <generator bin> <TEMPLATE_OPTIONS> --skip-requests --mode transition
 env: VP_CREATE_INTERACTIVE=0|1
 ```
 
-A generator must accept `--mode`, must not commit or push, and exits with 0 on success. Bins built on Bingo's `runTemplateCLI` accept these flags today.
+A generator must accept `--mode`, must not commit or push, and exits with 0 on success. Bins built on Bingo's `runTemplateCli` accept these flags today.
 
 ### Starter Changes
 

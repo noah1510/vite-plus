@@ -3,7 +3,7 @@
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 
-import { prepareOptions, runTemplate, runTemplateCLI } from 'bingo';
+import { prepareOptions, runTemplate, runTemplateCli } from 'bingo';
 import { intakeDirectory } from 'bingo-fs';
 import { z } from 'zod';
 
@@ -102,8 +102,7 @@ async function main() {
     if (!process.argv.some((arg) => arg === '--mode' || arg.startsWith('--mode='))) {
       process.argv.push('--mode', 'setup');
     }
-    // @ts-expect-error Bingo's CLI accepts this template but its types require a generic options schema.
-    return await runTemplateCLI(template);
+    return await runTemplateCli(template);
   }
 
   const { values } = parseArgs({

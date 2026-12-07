@@ -24,8 +24,8 @@
     "dev": "node bin/index.ts"
   },
   "dependencies": {
-    "bingo": "^0.16.0",
-    "bingo-fs": "^0.8.0",
+    "bingo": "^0.17.0",
+    "bingo-fs": "^0.9.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {
