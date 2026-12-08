@@ -61,7 +61,7 @@ vp create [TEMPLATE] --transition [--directory <DIR>] [--allow-dirty] [--no-inte
 
 Without `--directory`, the target is the package that contains cwd. At the root of a monorepo, interactive mode asks for the package, and non-interactive mode fails with a hint to pass `--directory`. `--directory .` selects the root package. A transition never creates the target, so `--directory` resolves like `cd` and skips the package-name checks of setup mode.
 
-`--transition` conflicts with flags that only make sense for a new project: `--agent`, `--no-agent`, `--editor`, `--no-editor`, `--git`, `--no-git`, `--hooks`, `--no-hooks`, `--package-manager`, and `--list`.
+`--transition` conflicts with flags that only make sense for a new project: `--keep-existing`, `--agent`, `--no-agent`, `--editor`, `--no-editor`, `--git`, `--no-git`, `--hooks`, `--no-hooks`, `--package-manager`, and `--list`.
 
 ### Template Resolution
 

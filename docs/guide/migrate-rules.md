@@ -461,7 +461,14 @@ Migration converts the Volta `volta.node` pin to `.node-version`, because Vite+ 
   - pnpm 12.17.0 and later: add the override `'vite-plugin-foo>vite:peer': '*'`. pnpm deprecated `peerDependencyRules` in this version.
   - Earlier pnpm versions: add the rule `allowedVersions: { 'vite-plugin-foo>vite': '*' }`.
 
-  Migration removes only the plain `vite` key, so both forms stay.
+  Migration removes only the plain `vite` and `vitest` keys, so both forms stay.
+
+**Vitest peer rule.** The `vitest` peer rule accepted the version of the removed `@voidzero-dev/vite-plus-test` wrapper. The managed `vitest` is now the real `vitest` package at the bundled version, so the rule has no purpose.
+
+- Migration does not add `vitest` to `peerDependencyRules.allowAny` or `peerDependencyRules.allowedVersions`, also when the workspace uses Vitest directly.
+- Migration removes `vitest` from `allowAny` and removes `allowedVersions.vitest` when its value is `'*'`, also when you wrote the entry. Another `allowedVersions.vitest` range, such as `'4 || 5'`, stays. The migrate summary names the removed rule.
+- A workspace that uses Vitest directly keeps the `vitest@*` override. pnpm [applies overrides to peer dependencies](https://pnpm.io/settings/dependency-resolution#overriding-peer-dependencies), so it replaces a declared `vitest` peer range, such as `^4.0.0`, with the bundled version. pnpm then accepts the bundled Vitest without a warning, also for a package that does not support it. A clean install does not prove compatibility: check the `vitest` peer range in the `package.json` of each Vitest plugin.
+- In a workspace without that override, a package whose `vitest` peer range excludes the bundled Vitest produces a peer warning. Update the package, or widen the peer range of that package only, in the same forms as for `vite` above (for example `'vitest-plugin-foo>vitest:peer': '*'`).
 
 **Other rules.**
 
@@ -491,4 +498,6 @@ Migration converts the Volta `volta.node` pin to `.node-version`, because Vite+ 
 
 - Each Vite config is inspected for Rolldown-incompatible patterns (such as `manualChunks`). Anything found is reported as a warning; the config is not changed.
 - Dependencies are reinstalled once to refresh the lockfile. If installation fails, migration reports the error and exits with a nonzero status.
+- The project's lifecycle scripts run during these installs, but a `vp config` call from `prepare` or `postinstall` does nothing, and Husky skips its install (`HUSKY=0`). Migration applies the Git hook and agent file choices itself, so [a plain upgrade](#upgrade-vs-full-setup), `--no-hooks`, and `--no-agent` leave hooks, `core.hooksPath`, and agent files unchanged.
+- When the package manager skips dependency build scripts that still need an approval, the summary lists those packages once with the command to approve them: `vp pm approve-builds` for pnpm, npm, and Bun, or `dependenciesMeta` for Yarn. The list leaves out packages that the migration removed or approved. The migration still succeeds.
 - After a successful migration, `vp fmt` runs on the files changed during migration, excluding paths that were already dirty in the Git worktree. Oxfmt selects the supported formats; non-Git projects retain full-project formatting. Formatting is skipped while the project still uses Prettier. A formatter failure is reported as a warning so the migration result and the manual formatting command remain available.

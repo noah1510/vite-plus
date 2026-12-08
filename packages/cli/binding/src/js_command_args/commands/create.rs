@@ -27,6 +27,13 @@ struct CreateCliArgs {
 
     #[arg(
         long,
+        action = ArgAction::SetTrue,
+        help = "Scaffold into a non-empty directory without overwriting existing files"
+    )]
+    keep_existing: bool,
+
+    #[arg(
+        long,
         value_name = "NAME",
         action = ArgAction::Append,
         overrides_with = "no_agent",
@@ -140,6 +147,7 @@ struct CreateCliArgs {
         long,
         action = ArgAction::SetTrue,
         conflicts_with_all = [
+            "keep_existing",
             "agent",
             "no_agent",
             "editor",
@@ -186,6 +194,7 @@ fn create_command() -> Command {
 pub struct CreateArgs {
     pub template_name: Option<String>,
     pub directory: Option<String>,
+    pub keep_existing: Option<bool>,
     #[napi(ts_type = "false | string | Array<string>")]
     pub agent: Option<Either3<bool, String, Vec<String>>>,
     #[napi(ts_type = "false | string")]
@@ -208,6 +217,7 @@ impl From<CreateCliArgs> for CreateArgs {
         Self {
             template_name: value.template,
             directory: value.directory,
+            keep_existing: value.keep_existing.then_some(true),
             agent: agent_option(value.agent, value.no_agent),
             editor: editor_option(value.editor, value.no_editor),
             git: boolean_option(value.git, value.no_git),
@@ -330,6 +340,7 @@ mod tests {
         let args = parsed(&[
             "--directory",
             "project",
+            "--keep-existing",
             "--no-agent",
             "--no-editor",
             "--approve-builds",
@@ -337,6 +348,7 @@ mod tests {
             "--list",
         ]);
         assert_eq!(args.directory.as_deref(), Some("project"));
+        assert_eq!(args.keep_existing, Some(true));
         assert!(matches!(args.agent, Some(Either3::A(false))));
         assert!(matches!(args.editor, Some(Either::A(false))));
         assert_eq!(args.approve_builds, Some(true));
@@ -385,7 +397,8 @@ mod tests {
     #[test]
     fn rejects_new_project_options_with_transition() {
         for option in [
-            &["--agent", "claude"][..],
+            &["--keep-existing"][..],
+            &["--agent", "claude"],
             &["--no-agent"],
             &["--editor", "vscode"],
             &["--no-editor"],

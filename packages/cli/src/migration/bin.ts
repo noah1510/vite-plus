@@ -24,6 +24,7 @@ import {
   readNearestPackageJson,
 } from '../utils/package.ts';
 import { displayRelative } from '../utils/path.ts';
+import type { CommandRunSummary } from '../utils/prompts.ts';
 import {
   cancelAndExit,
   defaultInteractive,
@@ -44,7 +45,11 @@ import { builtInMinifiers } from './compat/esbuild-minify.ts';
 import { checkRolldownCompatibility } from './compat/runner.ts';
 import { detectMigrationWarnings } from './detector.ts';
 import { canFormatWithOxfmt, collectChangedFormatPaths, formatMigratedProject } from './format.ts';
-import { handleInstallResult } from './install-result.ts';
+import {
+  formatPendingBuildsWarning,
+  handleInstallResult,
+  reconcilePendingBuilds,
+} from './install-result.ts';
 import type {
   EsbuildMinifierPlan,
   Framework,
@@ -745,10 +750,18 @@ function showMigrationSummary(options: {
       `${styleText('gray', '•')} Removed \`vite\` from pnpm peerDependencyRules: the core version now matches the bundled Vite`,
     );
   }
+  if (report.vitestPeerDependencyRuleRemoved) {
+    log(
+      `${styleText('gray', '•')} Removed \`vitest\` from pnpm peerDependencyRules: the managed \`vitest\` is pinned to the real bundled Vitest version`,
+    );
+  }
   if (suggestFullMigration) {
     log(FULL_MIGRATION_HINT);
   }
-  showMigrationWarnings(report.warnings);
+  const pendingBuildsWarning = formatPendingBuildsWarning(report.pendingBuilds, packageManager);
+  showMigrationWarnings(
+    pendingBuildsWarning ? [...report.warnings, pendingBuildsWarning] : report.warnings,
+  );
   if (report.manualSteps.length > 0) {
     log(`${styleText('blue', '→')} Manual follow-up:`);
     for (const step of report.manualSteps) {
@@ -829,6 +842,33 @@ function completeVitestV5Migration(plan: VitestV5MigrationPlan, report: Migratio
   if (summary) {
     addMigrationWarning(report, summary);
   }
+}
+
+/**
+ * Run `vp install` for the migration. Migration applies the hook and agent
+ * choices itself, so the project's lifecycle scripts must not set them up.
+ * Pass `refreshLockfile` after the migration rewrites overrides, catalogs, or
+ * dependencies: the lockfile is then stale, pnpm and Yarn default to a frozen
+ * lockfile under CI, and npm and Bun need `--force` to re-resolve.
+ */
+function runMigrationInstall(
+  rootDir: string,
+  interactive: boolean,
+  packageManager: PackageManager | undefined,
+  options: { refreshLockfile: boolean },
+): Promise<CommandRunSummary> {
+  let installArgs: Array<string> | undefined;
+  if (options.refreshLockfile) {
+    installArgs =
+      packageManager === PackageManager.npm || packageManager === PackageManager.bun
+        ? ['--force']
+        : ['--no-frozen-lockfile'];
+  }
+  return runViteInstall(rootDir, interactive, installArgs, {
+    silent: true,
+    packageManager,
+    skipLifecycleSetup: true,
+  });
 }
 
 function applyRefreshedVitestV5Migration(plan: VitestV5MigrationPlan): VitestV5MigrationPlan {
@@ -927,15 +967,11 @@ async function executeMigrationPlan(
 
   // 4. Run vp install to ensure the project is ready
   updateMigrationProgress('Installing dependencies');
-  const initialInstallSummary = await runViteInstall(
+  const initialInstallSummary = await runMigrationInstall(
     workspaceInfo.rootDir,
     interactive,
-    undefined,
-    {
-      silent: true,
-      packageManager: workspaceInfo.packageManager,
-      packageManagerVersion: workspaceInfo.downloadPackageManager.version,
-    },
+    workspaceInfo.packageManager,
+    { refreshLockfile: false },
   );
 
   const importRuleConfig = await resolveImportRuleConfig(workspaceInfo.rootDir, report);
@@ -1068,7 +1104,7 @@ async function executeMigrationPlan(
       workspaceInfo.rootDir,
       true,
       report,
-      plan.packageManager,
+      { packageManager: plan.packageManager, packageManagerVersion: downloadResult.version },
       workspaceInfo.packages,
     );
   }
@@ -1104,28 +1140,16 @@ async function executeMigrationPlan(
   );
 
   // 12. Reinstall after migration
-  // The migration intentionally rewrites overrides/catalogs/deps, so the
-  // existing lockfile is guaranteed to be stale. Tell each package manager to
-  // re-resolve instead of refusing the install (pnpm/yarn default to
-  // frozen-lockfile under CI, npm/bun need an explicit --force).
-  const installArgs =
-    plan.packageManager === PackageManager.npm || plan.packageManager === PackageManager.bun
-      ? ['--force']
-      : ['--no-frozen-lockfile'];
   const npmReinstallPreparation =
     plan.packageManager === PackageManager.npm
       ? prepareNpmViteAliasReinstall(workspaceInfo.rootDir, getWorkspaceProjectPaths(workspaceInfo))
       : undefined;
   updateMigrationProgress('Installing dependencies');
-  const finalInstallSummary = await runViteInstall(
+  const finalInstallSummary = await runMigrationInstall(
     workspaceInfo.rootDir,
     interactive,
-    installArgs,
-    {
-      silent: true,
-      packageManager: workspaceInfo.packageManager,
-      packageManagerVersion: workspaceInfo.downloadPackageManager.version,
-    },
+    workspaceInfo.packageManager,
+    { refreshLockfile: true },
   );
   if (finalInstallSummary.status === 'failed') {
     npmReinstallPreparation?.restore();
@@ -1148,6 +1172,12 @@ async function executeMigrationPlan(
     finalInstallSummary,
     workspaceInfo.rootDir,
     report,
+  );
+  await reconcilePendingBuilds(
+    finalInstallSummary,
+    report,
+    workspaceInfo.packageManager,
+    workspaceInfo.rootDir,
   );
   if (
     finalInstallSummary.status === 'installed' &&
@@ -1742,14 +1772,17 @@ async function main() {
     }
 
     if (plan.shouldSetupHooks) {
-      await ensureExistingPackageManager();
+      const manager = await ensureExistingPackageManager();
       updateMigrationProgress('Configuring git hooks');
       if (
         installGitHooks(
           workspaceInfoOptional.rootDir,
           true,
           report,
-          packageManager,
+          {
+            packageManager: manager.packageManager,
+            packageManagerVersion: manager.downloadPackageManager.version,
+          },
           workspaceInfoOptional.packages,
         )
       ) {
@@ -1768,20 +1801,11 @@ async function main() {
               getWorkspaceProjectPaths(workspaceInfoOptional),
             )
           : undefined;
-      const installSummary = await runViteInstall(
+      const installSummary = await runMigrationInstall(
         workspaceInfoOptional.rootDir,
         options.interactive,
-        // Migration steps rewrote package.json/config, so the lockfile is now
-        // stale; tell each package manager to re-resolve instead of refusing
-        // (pnpm/yarn default to frozen-lockfile under CI, npm/bun need --force).
-        packageManager === PackageManager.npm || packageManager === PackageManager.bun
-          ? ['--force']
-          : ['--no-frozen-lockfile'],
-        {
-          silent: true,
-          packageManager,
-          packageManagerVersion,
-        },
+        packageManager,
+        { refreshLockfile: true },
       );
       if (installSummary.status === 'failed') {
         clearMigrationProgress();
@@ -1795,6 +1819,12 @@ async function main() {
         installSummary,
         workspaceInfoOptional.rootDir,
         report,
+      );
+      await reconcilePendingBuilds(
+        installSummary,
+        report,
+        packageManager,
+        workspaceInfoOptional.rootDir,
       );
     }
     if (needsInstall) {
@@ -1902,7 +1932,7 @@ async function main() {
     if (renovateConfigPath && (await addVitePlusRenovatePreset(renovateConfigPath))) {
       didMigrate = true;
     }
-    if (didMigrate || report.warnings.length > 0) {
+    if (didMigrate || report.warnings.length > 0 || report.pendingBuilds.length > 0) {
       clearMigrationProgress();
       showMigrationSummary({
         projectRoot: workspaceInfoOptional.rootDir,
